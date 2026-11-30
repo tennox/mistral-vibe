@@ -6,6 +6,7 @@ use crate::app::{App, Status};
 use crate::commands::{clear, simple, CommandEvent};
 use crate::completion_manager;
 use crate::event_handler;
+use crate::message_queue;
 use crate::post_ready::{self, AccountReads};
 use crate::server::Client;
 use crate::transcript::local;
@@ -142,6 +143,11 @@ pub(super) fn apply_command(app: &mut App, client: &Arc<Client>, command: Comman
             if let Some(error) = error {
                 local::add_command_error(&mut app.view.transcript, &id, &error);
             }
+        }
+        CommandEvent::PeerSend { text, reply } => {
+            // An idle session promotes the prompt itself: `queued` is its inverse.
+            let starts_now = message_queue::enqueue_prompt(app, client, text);
+            let _ = reply.send(!starts_now);
         }
     }
 }

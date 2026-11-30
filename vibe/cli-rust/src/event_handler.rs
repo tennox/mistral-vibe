@@ -39,6 +39,7 @@ pub fn apply_startup_event(
         }
         StartupEvent::Attached(session_id) => {
             app.set_session_id(session_id.clone());
+            crate::peer::listener::ensure(app);
             if app.config_screen.open {
                 config::load(session_id, client, config_tx, true);
             }
@@ -225,6 +226,7 @@ fn apply_ready(
         .set_show_reasoning(startup::read_show_thinking_nodes(&runtime));
     message_queue::reconcile_snapshot(app, client, &state);
     app.set_session_id(state.session.id.clone());
+    crate::peer::listener::ensure(app);
     crate::background_work::adopt_state(app, &state);
     crate::loops::adopt_state(app, &state);
     app.subagents.seed_snapshot(state.child_sessions.clone());

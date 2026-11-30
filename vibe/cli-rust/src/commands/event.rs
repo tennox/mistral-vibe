@@ -94,6 +94,12 @@ pub enum CommandEvent {
     RetryFailed {
         error: String,
     },
+    /// A `session/peer/send` for this session: take the text as a prompt and
+    /// answer whether the server queues it (`true`) or starts at once (`false`).
+    PeerSend {
+        text: String,
+        reply: tokio::sync::oneshot::Sender<bool>,
+    },
 }
 
 /// Claim a slot for one background command; the app stays busy until its event lands.

@@ -160,6 +160,7 @@ pub async fn initialize_connection(client: &Client) -> Result<String> {
         },
         capabilities: ClientCapabilities {
             callback_kinds: CALLBACK_KINDS.iter().map(|k| (*k).into()).collect(),
+            session_peers: true,
             ..Default::default()
         },
     };

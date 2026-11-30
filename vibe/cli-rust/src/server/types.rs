@@ -206,6 +206,8 @@ pub const CALLBACK_KINDS: [&str; 2] = ["approval", "user_input"];
 pub mod server_method {
     /// The server asks the client to resolve an open callback (e.g. approval).
     pub const CALLBACK_CALL: &str = "callback/call";
+    /// The server asks the client to hand a message to a peer session.
+    pub const SESSION_PEER_SEND: &str = "session/peer/send";
 }
 
 /// Server -> client notification methods this client reduces.
@@ -400,13 +402,17 @@ pub struct ClientInfo {
     pub terminal_emulator: String,
 }
 
-/// Advertises the callback kinds the client answers (`approval`, `user_input`).
+/// Advertises the callback kinds the client answers (`approval`, `user_input`)
+/// and the peer sends it relays.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientCapabilities {
     pub callback_kinds: Vec<String>,
     pub client_tools: Vec<String>,
     pub disabled_notifications: Vec<String>,
+    /// `capabilities.sessionPeers`: the client relays `session/peer/send` to
+    /// the target session's socket, so the model gets `send_to_session`.
+    pub session_peers: bool,
 }
 
 #[derive(Debug, Serialize)]
