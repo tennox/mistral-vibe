@@ -9245,7 +9245,9 @@ class UnifiedHarnessBackendAdapter(  # noqa: PLR0904 - implements app-server ses
         self._skill_watch_started = False
         self._pending_startup_notices: list[tuple[str, str]] = []
         self._resolved_cwd: tuple[str | None, Path] | None = None
-        self._host_shell = _HostShell(ShellController(self._cwd_path()))
+        self._host_shell = _HostShell(
+            ShellController(self._cwd_path(), session_id=self.session_id)
+        )
 
     def runtime_updated_params(self) -> RuntimeUpdatedParams:
         return RuntimeUpdatedParams(session_id=self.session_id, runtime=self._runtime)
@@ -12924,7 +12926,9 @@ class UnifiedHarnessBackendAdapter(  # noqa: PLR0904 - implements app-server ses
                 ),
             )
         )
-        shell_controller = ShellController(derivation.adapter_config.workspace.cwd)
+        shell_controller = ShellController(
+            derivation.adapter_config.workspace.cwd, session_id=self.session_id
+        )
         previous_shell_controller = self._host_shell.controller
         # Followed again below, from what the new context was built under.
         self._close_org_config()
