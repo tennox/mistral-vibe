@@ -137,13 +137,19 @@ async fn answer(
     let Some(text) = params.get("text").and_then(Value::as_str) else {
         return error_frame(&id, "invalid_params", "session/peer/send: missing text");
     };
-    deliver_locally(text, sid, &params, &id, command_tx).await
+    // `delivery: "steer"` is ours (the bridge's): a busy session takes the text
+    // into its running turn instead of holding it for the next one. The
+    // protocol's own values keep their meaning — `start_turn` queues while the
+    // session is busy, `queue` always queues.
+    let steer = params.get("delivery").and_then(Value::as_str) == Some("steer");
+    deliver_locally(text, steer, sid, &params, &id, command_tx).await
 }
 
 /// The enqueue itself: the answer waits for the reducer to take the message,
 /// inside the window the sender allowed.
 async fn deliver_locally(
     text: &str,
+    steer: bool,
     sid: &str,
     params: &Value,
     id: &Value,
@@ -152,6 +158,7 @@ async fn deliver_locally(
     let (reply_tx, reply_rx) = oneshot::channel();
     let message = CommandEvent::PeerSend {
         text: text.to_owned(),
+        steer,
         reply: reply_tx,
     };
     if command_tx.send(message).await.is_err() {
