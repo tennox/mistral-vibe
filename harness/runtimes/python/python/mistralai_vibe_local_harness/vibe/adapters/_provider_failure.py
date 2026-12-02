@@ -211,13 +211,64 @@ _RETRYABLE_TRANSPORT_ERRORS: tuple[type[httpx2.TransportError], ...] = (
 
 def _error_response(error: BaseException) -> ProviderErrorResponse | None:
     if isinstance(error, MistralError):
-        return ProviderErrorResponse(status=error.status_code, headers=error.headers)
+        return _error_body_status(
+            ProviderErrorResponse(status=error.status_code, headers=error.headers),
+            error.body,
+        )
     if isinstance(error, httpx2.HTTPStatusError):
-        return ProviderErrorResponse(
-            status=error.response.status_code, headers=error.response.headers
+        return _error_body_status(
+            ProviderErrorResponse(
+                status=error.response.status_code, headers=error.response.headers
+            ),
+            error.response.text,
         )
     if isinstance(error, ProviderStreamError) and error.status is not None:
         return ProviderErrorResponse(status=error.status, headers={})
+    return None
+
+
+def _error_body_status(
+    response: ProviderErrorResponse, body: str | None
+) -> ProviderErrorResponse:
+    """The failure a 2xx answer carrying a provider error object really is.
+
+    A proxy in front of the provider can answer 200 and put the failure in the
+    body — litellm's own error object among them
+    (``{"error": {"raw_status_code": 502, ...}}``). Read as a success it is a
+    malformed completion: the SDK raises ``ResponseValidationError`` for the
+    missing ``id``/``model``/``choices``, and the turn fails on a validation
+    error that no retry policy recognises — while the provider only ever said
+    "502, try again". So a 2xx whose body holds an error object is that
+    failure: its status when it names one, otherwise a server error.
+    """
+    if not 200 <= response.status < 300 or not body:
+        return response
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return response
+    if not isinstance(payload, dict):
+        return response
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return response
+    for key in ("raw_status_code", "status_code", "status", "code"):
+        value = error.get(key)
+        status = _status_int(value)
+        if status is not None and HTTPStatus.BAD_REQUEST <= status <= 599:
+            return ProviderErrorResponse(status=status, headers=response.headers)
+    return ProviderErrorResponse(
+        status=HTTPStatus.INTERNAL_SERVER_ERROR, headers=response.headers
+    )
+
+
+def _status_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
     return None
 
 

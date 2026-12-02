@@ -87,7 +87,15 @@ pub(crate) fn reduce(
         HarnessCommand::InstructionsDelete { key } => {
             dispatch(state, TurnEvent::InstructionsDelete { key }, determinism)
         }
-        HarnessCommand::Notification { notification } => state.receive_notification(notification),
+        HarnessCommand::Notification { notification } => {
+            let outcome = state.receive_notification(notification.clone())?;
+            // A subagent reporting into a session with no Turn wakes one; a busy
+            // session takes the notification into the Turn it is running.
+            match crate::core::turn::wake_for_subagent_report(state, &notification)? {
+                Some(wake) => Ok(outcome.after(wake)),
+                None => Ok(outcome),
+            }
+        }
         HarnessCommand::Compact { extra_instructions } => dispatch(
             state,
             TurnEvent::ManualCompaction { extra_instructions },
