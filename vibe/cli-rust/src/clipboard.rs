@@ -17,6 +17,12 @@ pub trait Clipboard: Send + Sync {
     /// Copy `text` to the clipboard, returning whether the native copy was verified.
     fn copy(&self, text: &str) -> bool;
 
+    /// Copy the text a gesture picked by selecting it: the PRIMARY selection where
+    /// the platform has one (a middle-click pastes it there), the clipboard elsewhere.
+    fn copy_selection(&self, text: &str) -> bool {
+        self.copy(text)
+    }
+
     /// Hint appended to the notice of an unverified copy.
     fn unverified_hint(&self) -> &'static str {
         NATIVE_COPY_HINT
@@ -40,6 +46,21 @@ impl Clipboard for SystemClipboard {
             copy_osc52(text);
         }
         verified
+    }
+
+    fn copy_selection(&self, text: &str) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        // Selecting text replaces the PRIMARY selection, which is where a pasted
+        // middle-click looks; the clipboard is what a ctrl-v pastes and should keep
+        // whatever the user put there deliberately. Over SSH nothing can reach
+        // PRIMARY — a terminal carries only OSC 52, for the clipboard — so the copy
+        // falls back to it rather than going nowhere.
+        if selection_is_primary() && !is_ssh_session() && copy_primary(text) {
+            return true;
+        }
+        self.copy(text)
     }
 
     fn unverified_hint(&self) -> &'static str {
@@ -81,6 +102,18 @@ pub fn copy_to_clipboard(text: &str) -> bool {
         .copy(text)
 }
 
+/// Copy the text a selection picked through the installed sink; panics when none is installed.
+pub fn copy_selection(text: &str) -> bool {
+    SINK.get()
+        .expect("clipboard sink installed at process start")
+        .copy_selection(text)
+}
+
+/// Whether a selection copy lands in PRIMARY on this platform, rather than the clipboard.
+pub const fn selection_is_primary() -> bool {
+    cfg!(not(any(target_os = "macos", target_os = "windows")))
+}
+
 /// Hint for an unverified copy from the installed sink, the generic one without a sink.
 pub fn unverified_hint() -> &'static str {
     SINK.get()
@@ -106,6 +139,19 @@ fn copy_native(text: &str) -> bool {
         ]
     };
     // A missing tool, or e.g. wl-copy outside Wayland, falls through to the next one.
+    candidates
+        .iter()
+        .any(|(program, args)| pipe(program, args, text))
+}
+
+/// Pipe `text` into the first platform tool that takes a PRIMARY selection.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn copy_primary(text: &str) -> bool {
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &["--primary"]),
+        ("xclip", &["-selection", "primary"]),
+        ("xsel", &["--primary", "--input"]),
+    ];
     candidates
         .iter()
         .any(|(program, args)| pipe(program, args, text))
