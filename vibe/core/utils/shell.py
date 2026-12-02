@@ -17,9 +17,9 @@ def uses_posix_shell() -> bool:
 
 
 async def spawn_shell_command(
-    command: str, *, cwd: Path | None = None
+    command: str, *, cwd: Path | None = None, session_id: str | None = None
 ) -> asyncio.subprocess.Process:
-    env = _shell_environment()
+    env = _shell_environment(session_id)
     cwd = cwd or Path.cwd()
     if is_windows():
         shell = resolve_windows_shell()
@@ -65,7 +65,7 @@ async def spawn_shell_command(
         os.close(stdin)
 
 
-def _shell_environment() -> dict[str, str]:
+def _shell_environment(session_id: str | None = None) -> dict[str, str]:
     env = {
         **os.environ,
         "CI": "true",
@@ -73,6 +73,10 @@ def _shell_environment() -> dict[str, str]:
         "NO_TTY": "1",
         **VIBE_SESSION_ENV,
     }
+    # Which session runs the command: VIBE_SESSION is only a flag, and scripts
+    # (agent-registry self-info, the bridge's session-key probe) need the id.
+    if session_id:
+        env["VIBE_SESSION_ID"] = session_id
     if is_windows():
         return {**env, "GIT_PAGER": "more", "PAGER": "more"}
     # LC_ALL overrides every LC_* category, so a user-set LC_ALL=C (common in

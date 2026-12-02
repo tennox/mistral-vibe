@@ -2532,10 +2532,33 @@ class StoredSession:
         return core, tuple(transitions)
 
 
+# The session id this process exports to the children it spawns while it
+# hosts exactly one adult session (see SessionLease).
+SESSION_ID_ENV = "VIBE_SESSION_ID"
+
+_hosted_sessions: set[str] = set()
+
+
+def _publish_session_id() -> None:
+    adult = [sid for sid in _hosted_sessions if not sid.startswith("child-")]
+    if len(adult) == 1:
+        os.environ[SESSION_ID_ENV] = adult[0]
+    else:
+        os.environ.pop(SESSION_ID_ENV, None)
+
+
 class SessionLease:
     # The on-disk lease format (seed byte, {id}.lock.json, .registry) is
     # shared with the twin in vibe/core/session/session_lease.py; change
     # both.
+    #
+    # Holding a lease is also what this process knows about the session it
+    # runs, so the id is published to the environment of the children it
+    # spawns (a bash-tool command reads it: agent-registry self-info, ntfy's
+    # session-key probe). Only while exactly one ADULT session is hosted — a
+    # subagent's `child-*` lease or a second session in a multiplexed process
+    # makes the answer ambiguous, and a dropped variable is better than a
+    # child that learns the wrong session id.
 
     def __init__(self, root: Path, session_id: str) -> None:
         _validate_session_id(session_id)
@@ -2604,6 +2627,8 @@ class SessionLease:
                     self._path.unlink(missing_ok=True)
                 raise
             self._file = file
+            _hosted_sessions.add(self._session_id)
+            _publish_session_id()
         return self
 
     def release(self) -> None:
@@ -2623,6 +2648,8 @@ class SessionLease:
                 self._path.unlink(missing_ok=True)
             with suppress(OSError):
                 self._diagnostic_path.unlink(missing_ok=True)
+        _hosted_sessions.discard(self._session_id)
+        _publish_session_id()
 
     def __enter__(self) -> Self:
         return self.acquire()

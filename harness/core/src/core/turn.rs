@@ -24,7 +24,7 @@ use crate::core::features::compaction::{
     start_manual_compaction as start_manual_compaction_request,
 };
 use crate::core::features::instructions;
-use crate::core::features::notifications::{Notification, notification_messages};
+use crate::core::features::notifications::{Notification, NotificationSource, notification_messages};
 use crate::core::features::permissions::{ApprovalFailureReason, ApprovalOutcome};
 use crate::core::features::repeated_tool_failure;
 use crate::core::hooks::{HookCall, HookPoint, HookResult};
@@ -1264,6 +1264,45 @@ fn abandon_turn(
         });
     }
     Ok(outcome)
+}
+
+/// What an idle session wakes on when a subagent reports back: the result itself
+/// is the notification the Turn commits first, so this only says what to do with it.
+const SUBAGENT_WAKE_PROMPT: &str =
+    "A subagent you started has reported back. Its result is the message above: review it and \
+     continue from where the work stands.";
+
+/// A subagent's report into a session with no Turn starts one.
+///
+/// A notification is retained input: it sits in `pending_input` until a Turn
+/// commits it to the model context (`commit_pending_model_input`), which only
+/// happens inside a running Turn. So an agent that spawns background work and
+/// ends its Turn hears nothing when that work finishes — the result waits for
+/// whatever the user sends next. Waking on the report closes that gap, and only
+/// for a report: a session that is busy keeps the existing behaviour, where the
+/// notification joins the running Turn.
+///
+/// The Turn id derives from the notification id, so re-applying the same report
+/// (recovery replays retained input) names the same Turn instead of a second one.
+pub(crate) fn wake_for_subagent_report(
+    state: &mut HarnessState,
+    notification: &Notification,
+) -> Result<Option<Outcome>, CoreError> {
+    if !matches!(state.turn, TurnState::Idle | TurnState::Terminal { .. }) {
+        return Ok(None);
+    }
+    if !matches!(notification.source, NotificationSource::Subagent { .. }) {
+        return Ok(None);
+    }
+    let turn_id = action_id::wake_turn(&notification.id);
+    let content = vec![ContentBlock::text(SUBAGENT_WAKE_PROMPT)];
+    Ok(Some(handle_user_message(
+        state,
+        turn_id,
+        content,
+        UserMessageMode::Queue,
+        None,
+    )?))
 }
 
 fn validate_turn_id(turn_id: &str, label: &str) -> Result<(), CoreError> {

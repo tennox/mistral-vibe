@@ -37,6 +37,12 @@ pub(crate) fn tool(origin: &str, operation_id: &str) -> String {
     derive("tool", &[origin, operation_id])
 }
 
+/// The Turn a subagent's report starts in a session that had no Turn: one per
+/// report, so a replayed report names the same Turn.
+pub(crate) fn wake_turn(notification_id: &str) -> String {
+    derive("wake_turn", &[notification_id])
+}
+
 pub(crate) fn hook(subject_action_id: &str, point: &str) -> String {
     derive("hook", &[subject_action_id, point])
 }

@@ -233,8 +233,9 @@ def capped_shell_effect_state(state: EffectState, limit: int) -> EffectState:
 
 
 class ShellController:
-    def __init__(self, cwd: Path) -> None:
+    def __init__(self, cwd: Path, session_id: str | None = None) -> None:
         self._cwd = cwd
+        self._session_id = session_id
         self._operations: set[str] = set()
         self._processes: dict[str, asyncio.subprocess.Process] = {}
         self._interrupted: set[str] = set()
@@ -262,7 +263,9 @@ class ShellController:
         try:
             if observe_start is not None:
                 await observe_start()
-            process = await spawn_shell_command(params.command, cwd=cwd)
+            process = await spawn_shell_command(
+                params.command, cwd=cwd, session_id=self._session_id
+            )
             self._processes[params.operation_id] = process
             readers = [
                 asyncio.create_task(

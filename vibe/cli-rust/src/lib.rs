@@ -74,6 +74,7 @@ pub mod notices;
 pub mod observability;
 pub mod older_history;
 pub mod option_list;
+pub mod peer;
 pub mod paste_files;
 pub mod paste_image;
 pub mod paste_path;

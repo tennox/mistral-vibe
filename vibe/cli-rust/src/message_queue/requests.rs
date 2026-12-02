@@ -12,8 +12,9 @@ use crate::server::{method, Client, ImageAttachment, TurnEnqueueParams, TurnQueu
 use crate::transcript::local;
 
 /// Mount a prompt as queued, then let the server decide when it becomes a turn.
-pub fn enqueue_prompt(app: &mut App, client: &Arc<Client>, text: String) {
-    enqueue_prompt_with_images(app, client, text, Vec::new());
+/// True when the session was idle, so the server starts on it at once.
+pub fn enqueue_prompt(app: &mut App, client: &Arc<Client>, text: String) -> bool {
+    enqueue_prompt_with_images(app, client, text, Vec::new())
 }
 
 pub(super) fn enqueue_prompt_with_images(
@@ -21,7 +22,7 @@ pub(super) fn enqueue_prompt_with_images(
     client: &Arc<Client>,
     text: String,
     images: Vec<ImageAttachment>,
-) {
+) -> bool {
     let images = app.chat_input.pasted_images.attach(&text, images);
     let message_id = new_message_id();
     // Idle with nothing queued: the server promotes this prompt straight away.
@@ -78,6 +79,9 @@ pub(super) fn enqueue_prompt_with_images(
         Some((_, None)) => {}
         None => send(app, client, message_id, text),
     }
+    // An idle session starts on the prompt straight away: the enqueue above
+    // said so to the server before it could queue anything.
+    optimistic
 }
 
 /// Send prompts held until the session is ready.

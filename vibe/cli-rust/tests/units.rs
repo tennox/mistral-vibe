@@ -375,6 +375,8 @@ mod paste_path_list;
 mod paste_probe;
 #[path = "units/paused_queue_commands.rs"]
 mod paused_queue_commands;
+#[path = "units/peer_send.rs"]
+mod peer_send;
 #[path = "units/pending_commands.rs"]
 mod pending_commands;
 #[path = "units/plugins.rs"]

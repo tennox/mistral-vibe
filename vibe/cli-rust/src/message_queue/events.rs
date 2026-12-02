@@ -69,6 +69,21 @@ pub fn apply_event(app: &mut App, client: &Arc<Client>, event: QueueEvent) -> Op
                 let text = app.queue.items[index].text.clone();
                 local::set_prompt(&mut app.view.transcript, &message_id, &text, &images);
             }
+            // A peer-sent prompt that asked to steer joins the running turn now —
+            // but only when it IS the head of the queue: `steer_pending` acts on
+            // the first item, and steering an older prompt the user queued would
+            // send the wrong text.
+            if app.queue.peer_steer.as_deref() == Some(message_id.as_str()) {
+                let is_head = app
+                    .queue
+                    .items
+                    .first()
+                    .is_some_and(|item| item.message_id == message_id);
+                app.queue.peer_steer = None;
+                if is_head {
+                    super::steering::steer_pending(app, client);
+                }
+            }
             if app.queue.take_started(&queue_item_id) {
                 consume_group(app, client, &server_message_id, &[]);
                 settle_completion(app);

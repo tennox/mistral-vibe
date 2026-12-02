@@ -38,6 +38,17 @@ pub async fn handle_server_request(
         next_request_id,
         active_session,
     } = wiring;
+    if method_name == server_method::SESSION_PEER_SEND {
+        // Delivery takes up to `deliverWithinMs`: answered off the reader, so
+        // the stream keeps routing while the relay waits.
+        let to_writer = to_writer.clone();
+        let params = params.unwrap_or(Value::Null);
+        crate::work::spawn_daemon(async move {
+            let frame = crate::peer::deliver::answer_server_request(id, params).await;
+            let _ = to_writer.send(Some(frame.to_string()));
+        });
+        return None;
+    }
     if method_name != server_method::CALLBACK_CALL {
         tracing::debug!(method = method_name, "ignoring unsupported server request");
         return None;

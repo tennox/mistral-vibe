@@ -220,6 +220,7 @@ async fn initialize(client: &Arc<Client>) -> Result<()> {
         },
         capabilities: ClientCapabilities {
             callback_kinds: CALLBACK_KINDS.iter().map(|k| (*k).into()).collect(),
+            session_peers: true,
             ..Default::default()
         },
     };

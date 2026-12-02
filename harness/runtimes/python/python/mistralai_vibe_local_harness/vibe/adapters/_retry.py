@@ -76,6 +76,17 @@ async def call_with_retries[T](
     an attempt the provider said would fail is not worth making early. A budget
     of zero disables retries.
 
+    The budget measures time without progress, so it is re-anchored on every
+    attempt the provider accepted: a response that streamed for minutes before
+    its link dropped must not arrive at its failure with the budget already
+    spent, which left such a turn with no retry at all.
+
+    A connection failure (``ProviderFailure.category == "connection"``: the
+    machine could not reach the provider, or the link dropped mid-stream) does
+    not spend the budget either: nothing was generated, so an attempt costs
+    only the wait, and a turn is better off waiting out an outage than handing
+    the user a ``/retry`` prompt. A budget of zero still turns retries off.
+
     A stall gets one retry of its own (``should_retry_stall``), and a nonzero
     budget does not bound it: a stall is noticed only after a limit of the stream
     guard, which can be longer than the whole budget. It is one because when the
@@ -89,6 +100,7 @@ async def call_with_retries[T](
     attempt the provider accepted adds the usage it reported; one that reported
     none adds nothing and is logged.
     """
+    # Time without progress: re-anchored whenever an attempt got a response.
     started = time.monotonic()
     retry_attempt = 0
     stall_retries = 0
@@ -124,9 +136,14 @@ async def call_with_retries[T](
                 now=datetime.now(UTC),
                 jitter_s=random.uniform(0, _MAX_RETRY_JITTER_S),
             )
+            if provider_attempt.accepted:
+                started = time.monotonic()
             budget_spent = time.monotonic() - started + wait_s > max_elapsed_time_s
             stall_exempt = failure.stalled and max_elapsed_time_s > 0
-            if budget_spent and not stall_exempt:
+            network_exempt = failure.category in _NETWORK_CATEGORIES and (
+                max_elapsed_time_s > 0
+            )
+            if budget_spent and not (stall_exempt or network_exempt):
                 raise
             delay_s = min(wait_s, _MAX_RETRY_DELAY_S)
             if failure.stalled:
@@ -198,6 +215,11 @@ class RetryNotices:
 
 _INITIAL_RETRY_DELAY_S = 0.5
 _RETRY_BACKOFF = 1.5
+# The failure categories that mean "this machine could not talk to the provider":
+# a dropped link, an offline laptop, a DNS or VPN hiccup. Retrying one generates
+# nothing and costs only the wait, so it is not bounded by the retry budget.
+_NETWORK_CATEGORIES = frozenset({"connection"})
+
 _MAX_RETRY_DELAY_S = 30.0
 _MAX_RETRY_JITTER_S = 1.0
 _MAX_UNUSABLE_TOOL_CALL_RETRIES = 1

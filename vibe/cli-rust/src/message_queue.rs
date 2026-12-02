@@ -79,6 +79,10 @@ pub struct QueueController {
     pub(crate) steering: Option<String>,
     /// Retry the requested steer after the latest queue contents are accepted.
     pub(crate) steer_after_replace: bool,
+    /// Message id of a peer-sent prompt (an outside sender on this session's
+    /// peer socket) that asked to steer: transferred into the running turn as
+    /// soon as its queue item is accepted. Cleared once used or promoted.
+    pub(crate) peer_steer: Option<String>,
     /// One prompt submitted while a queue mutation is in flight, and whether the queue was held then.
     pub(crate) deferred_prompt: Option<(String, bool)>,
     /// Whether the server holds the queue until the user resumes it.
@@ -164,6 +168,7 @@ impl QueueController {
         self.consumed.clear();
         self.steering = None;
         self.steer_after_replace = false;
+        self.peer_steer = None;
         self.deferred_prompt = None;
         self.selected = None;
         self.editing = false;

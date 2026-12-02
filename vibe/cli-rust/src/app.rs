@@ -904,6 +904,8 @@ pub struct App {
     pub events: Option<crate::ui_event::Sender>,
     /// Async slash-command results, reduced by the main event loop.
     pub command_tx: Option<tokio::sync::mpsc::Sender<CommandEvent>>,
+    /// The peer socket's session-id feed; `Some` once its listener runs.
+    pub peer_sid_tx: Option<tokio::sync::watch::Sender<String>>,
     /// Analytics events queued by the reducer, sent by the main event loop.
     pub telemetry_tx: Option<tokio::sync::mpsc::Sender<crate::telemetry::TelemetryEvent>>,
     /// Identity and account reads reused by `/whoami`.
@@ -971,6 +973,13 @@ impl App {
             crate::loops::close(self);
             self.session.taking_back = false;
             self.session.take_back_sent = false;
+            // The peer socket serves exactly one session: a switch rebinds it.
+            // An unchanged id must NOT signal — a redundant send unbinds the
+            // socket and parks the listener waiting for a change that never
+            // comes (the session would go unreachable, silently).
+            if let Some(peer_tx) = &self.peer_sid_tx {
+                let _ = peer_tx.send(session_id.clone());
+            }
         }
         // The console's poll task reads the current id on every tick.
         if let Some(session_tx) = &self.debug_console.session_tx {
