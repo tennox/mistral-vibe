@@ -18,6 +18,17 @@ fn helper_native_copy() {
     );
 }
 
+#[test]
+#[ignore]
+fn helper_selection_copy() {
+    let text = std::env::var("VIBE_TEST_CLIPBOARD_TEXT").expect("clipboard text");
+    let verified = SystemClipboard.copy_selection(&text);
+    println!(
+        "verified={verified} hint={}",
+        SystemClipboard.unverified_hint()
+    );
+}
+
 fn write_tool(dir: &Path, name: &str, body: &str) {
     let path = dir.join(name);
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write fake tool");
@@ -47,6 +58,25 @@ fn copy_with_tools_in(bin: &Path, text: &str, ssh: bool) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn select_with_tools_in(bin: &Path, text: &str) -> String {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--ignored",
+            "--exact",
+            &test_name!("helper_selection_copy"),
+            "--nocapture",
+        ])
+        .env("PATH", bin)
+        .env("VIBE_TEST_CLIPBOARD_TEXT", text)
+        .env_remove("SSH_CONNECTION")
+        .env_remove("SSH_TTY")
+        .env_remove("TMUX");
+    let output = command.output().expect("run clipboard helper");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
 #[test]
 fn a_failing_wayland_tool_falls_through_to_xclip() {
     let bin = tempfile::tempdir().expect("fake tool dir");
@@ -57,7 +87,7 @@ fn a_failing_wayland_tool_falls_through_to_xclip() {
         bin.path(),
         "xclip",
         &format!(
-            "echo \"$@\" > '{}'\n/bin/cat > '{}'",
+            "echo \"$@\" > '{}'\n{{ IFS= read -r l || [ -n \"$l\" ]; printf \"%s\" \"$l\"; while IFS= read -r l || [ -n \"$l\" ]; do printf \"\\n%s\" \"$l\"; done; }} > '{}'",
             args.display(),
             copied.display()
         ),
@@ -84,7 +114,7 @@ fn failing_wayland_and_xclip_tools_fall_through_to_xsel() {
         bin.path(),
         "xsel",
         &format!(
-            "echo \"$@\" > '{}'\n/bin/cat > '{}'",
+            "echo \"$@\" > '{}'\n{{ IFS= read -r l || [ -n \"$l\" ]; printf \"%s\" \"$l\"; while IFS= read -r l || [ -n \"$l\" ]; do printf \"\\n%s\" \"$l\"; done; }} > '{}'",
             args.display(),
             copied.display()
         ),
@@ -121,4 +151,53 @@ fn over_ssh_the_hint_points_to_native_selection_only() {
 
     assert!(output.contains("verified=false"), "{output}");
     assert!(output.contains(NATIVE_COPY_HINT), "{output}");
+}
+
+#[test]
+fn a_selection_takes_the_primary_tool_not_the_clipboard_one() {
+    let bin = tempfile::tempdir().expect("fake tool dir");
+    let args = bin.path().join("args");
+    write_tool(bin.path(), "wl-copy", "exit 1");
+    // Log the arguments and drain stdin: shell builtins only, so the tool runs
+    // where /bin/cat does not exist.
+    write_tool(
+        bin.path(),
+        "xclip",
+        &format!(
+            "echo \"$@\" > '{}'\nwhile IFS= read -r line; do :; done",
+            args.display()
+        ),
+    );
+
+    let output = select_with_tools_in(bin.path(), "selected");
+
+    assert!(output.contains("verified=true"), "{output}");
+    assert_eq!(
+        std::fs::read_to_string(args).unwrap(),
+        "-selection primary\n"
+    );
+}
+
+#[test]
+fn a_selection_with_no_primary_tool_falls_back_to_the_clipboard() {
+    let bin = tempfile::tempdir().expect("fake tool dir");
+    let args = bin.path().join("args");
+    write_tool(bin.path(), "wl-copy", "exit 1");
+    write_tool(
+        bin.path(),
+        "xclip",
+        &format!(
+            "case \"$*\" in *primary*) exit 1 ;; esac\necho \"$@\" > '{}'\n\
+             while IFS= read -r line; do :; done",
+            args.display()
+        ),
+    );
+
+    let output = select_with_tools_in(bin.path(), "selected");
+
+    assert!(output.contains("verified=true"), "{output}");
+    assert_eq!(
+        std::fs::read_to_string(args).unwrap(),
+        "-selection clipboard\n"
+    );
 }

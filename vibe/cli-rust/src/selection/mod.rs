@@ -159,7 +159,7 @@ pub fn release(app: &mut App) -> Release {
             match composer::release(app) {
                 // Without autocopy there is no copy and no notice.
                 Some(text) if app.session.startup_config.autocopy_to_clipboard => {
-                    crate::ui::notice::copied(app, &text);
+                    crate::ui::notice::copied_selection(app, &text);
                 }
                 _ => {}
             }

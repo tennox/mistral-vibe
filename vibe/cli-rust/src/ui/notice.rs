@@ -76,6 +76,19 @@ pub fn copied(app: &mut App, text: &str) {
     copied_as(app, "Copied to clipboard", "Copied", verified);
 }
 
+/// Copy the text a selection picked, and surface the copy notice.
+pub fn copied_selection(app: &mut App, text: &str) {
+    let source = crate::code_preview::telemetry::note_copy(app);
+    crate::telemetry::user_copied_text(app, text, source);
+    let verified = clipboard::copy_selection(text);
+    let label = if clipboard::selection_is_primary() {
+        "Copied · middle-click pastes it"
+    } else {
+        "Copied to clipboard"
+    };
+    copied_as(app, label, "Copied", verified);
+}
+
 /// The copy confirmation: `label` once verified, else `short` with the paste hint.
 pub fn copied_as(app: &mut App, label: &str, short: &str, verified: bool) {
     let message = match verified {
@@ -90,7 +103,7 @@ pub fn copied_as(app: &mut App, label: &str, short: &str, verified: bool) {
 pub fn copy_if_autocopy(app: &mut App, text: &str) -> bool {
     let copy = !text.is_empty() && app.session.startup_config.autocopy_to_clipboard;
     if copy {
-        copied(app, text);
+        copied_selection(app, text);
     }
     copy
 }
